@@ -181,6 +181,8 @@ export const seoSchema = z.strictObject({
   noindex: z.boolean().default(false),
   /** The <title> in search results, when the headline runs past 60 characters and gets cut off. */
   searchTitle: z.string().min(10).max(60).optional(),
+  /** The phrase the studio's SEO panel checks the post against. Never rendered. */
+  focusKeyword: z.string().min(2).max(80).optional(),
   ogImage: imageRef.optional(),
   /** Equivalent pages in other locales, for hreflang. */
   alternates: z.array(z.strictObject({ locale: localeSchema, path: z.string() })).default([]),

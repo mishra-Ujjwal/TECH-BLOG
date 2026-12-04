@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { RichText } from "./rich-text";
+import { SeoPanel } from "./seo-panel";
 import { WritingCheck } from "./writing-check";
 import { docSchema } from "@/lib/content/schema";
 import { clean, plain, slugify } from "@/lib/studio-shared";
@@ -37,6 +39,9 @@ type Issue = { path: string; message: string };
 
 
 export type StudioOptions = {
+  /** For the search and share previews in the SEO panel. */
+  siteName: string;
+  siteUrl: string;
   categories: { slug: string; name: string }[];
   authors: { slug: string; name: string }[];
   pillars: string[];
@@ -63,7 +68,9 @@ const LABELS: Record<string, string> = {
   licenceUrl: "Licence URL",
   fetchedAt: "Fetched on",
   ogImage: "Share image",
-  searchTitle: "Search result title",
+  searchTitle: "SEO title",
+  focusKeyword: "Focus keyword",
+  canonical: "Canonical URL",
   noindex: "Hide from search engines",
   aiAssisted: "AI helped draft this",
   editedBy: "Edited by",
@@ -85,10 +92,13 @@ const HINTS: Record<string, string> = {
   title: "10 to 80 characters. Used in search results and as the headline.",
   searchTitle: "Optional, 10 to 60 characters. Replaces the headline in search results when the headline is too long.",
   slug: "The file name and the URL. Lowercase words joined by hyphens.",
+  focusKeyword: "The search phrase this post should rank for. Only used for the checks below.",
+  canonical: "Leave empty unless another URL is the original of this post.",
+  ogImage: "Shown when the post is shared. Defaults to the lead image.",
   metaDescription: "70 to 165 characters. The snippet under the title in search results.",
   excerpt: "40 to 300 characters. Shown on the home page and in listings.",
   answer: "Answer the title in plain language before anything else.",
-  body: "Markdown: **bold**, [link](/path), - list, blank line for a new paragraph.",
+  body: "Format with the toolbar. Link to our own pages with paths like /articles/slug.",
   setup: "Device, OS, network, account tier.",
   alt: "Describe what the picture shows. At least 8 characters.",
   credit: 'Keep "Own screenshot" or "Own photo" for your own work.',
@@ -103,7 +113,7 @@ const HINTS: Record<string, string> = {
 
 const MARKDOWN = new Set(["body", "answer", "summary", "about"]);
 const LONG_TEXT = new Set(["excerpt", "metaDescription", "setup", "why", "a", "oneLiner", "caption", "note", "evidence", "_note", "attribution"]);
-const HIDDEN_TOP = new Set(["schemaVersion", "type", "status"]);
+const HIDDEN_TOP = new Set(["schemaVersion", "type", "status", "slug", "metaDescription", "tags", "seo"]);
 
 /** Top-level order: what a writer fills first, then evidence, then housekeeping. */
 const ORDER = [
@@ -368,10 +378,10 @@ function Field(p: FieldProps) {
       </FieldShell>
     );
   }
-  if (name === "src" && t === "string") {
+  if ((name === "src" || name === "ogImage") && t === "string") {
     return (
       <FieldShell {...{ name, required, pathKey, ctx }}>
-        <ImageField id={id} value={(value as string) ?? ""} folder={ctx.folder} path={path} onChange={onChange} />
+        <ImageField id={id} value={(value as string) ?? ""} folder={ctx.folder} path={path} onChange={onChange} single={name === "ogImage"} />
       </FieldShell>
     );
   }
@@ -444,13 +454,20 @@ function Field(p: FieldProps) {
         );
       }
       const md = MARKDOWN.has(name);
-      const long = md || LONG_TEXT.has(name) || (s.maxLength ?? 0) > 120;
+      if (md) {
+        return (
+          <FieldShell {...{ name, required, pathKey, ctx }} extra={<Counter value={v} s={s} />}>
+            <RichText id={id} value={v} onChange={set} folder={ctx.folder} />
+          </FieldShell>
+        );
+      }
+      const long = LONG_TEXT.has(name) || (s.maxLength ?? 0) > 120;
       return (
         <FieldShell {...{ name, required, pathKey, ctx }} extra={<Counter value={v} s={s} />}>
           {long ? (
             <textarea
               id={id}
-              className={`${inputCls} ${md ? "min-h-[11rem] font-serif text-base leading-relaxed" : "min-h-[4.5rem]"}`}
+              className={`${inputCls} min-h-[4.5rem]`}
               value={v}
               onChange={(e) => set(e.target.value)}
             />
@@ -639,12 +656,15 @@ function ImageField({
   folder,
   path,
   onChange,
+  single = false,
 }: {
   id: string;
   value: string;
   folder: string;
   path: (string | number)[];
   onChange: FieldProps["onChange"];
+  /** The value is just a path, with no sibling width and height to fill in. */
+  single?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -668,6 +688,10 @@ function ImageField({
       const res = await fetch("/api/studio/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "upload failed");
+      if (single) {
+        onChange(path, data.src);
+        return;
+      }
       onChange([...parent, "src"], data.src);
       // The server resizes and compresses, so use the size it reports.
       const w = data.width ?? size?.w;
@@ -818,6 +842,20 @@ export function Editor({
 
   const ctx: Ctx = { issues, options, folder: String(doc.slug || "uploads") };
 
+  /** Draw one field by path with the form's own control, for the SEO panel. */
+  const renderField = (path: string[]) => {
+    let s: JSONSchema | undefined = schema;
+    let required = true;
+    let value: Json = doc;
+    for (const key of path) {
+      required = (s?.required ?? []).includes(key);
+      s = s?.properties?.[key];
+      value = (value as Obj | undefined)?.[key];
+    }
+    if (!s) return null;
+    return <Field name={path[path.length - 1]} s={s} value={value} path={path} required={required} onChange={onChange} ctx={ctx} doc={doc} />;
+  };
+
   async function save(status: "draft" | "published") {
     setSaving(true);
     setServer({ errors: [], warnings: [] });
@@ -875,7 +913,7 @@ export function Editor({
   };
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="min-w-0">
         <div className="flex gap-1 border-b border-rule" role="tablist">
           {(["form", "json"] as const).map((t) => (
@@ -1032,6 +1070,8 @@ export function Editor({
               </p>
             )}
           </div>
+
+          <SeoPanel doc={doc} siteName={options.siteName} siteUrl={options.siteUrl} renderField={renderField} />
 
           <div className="rounded-[10px] border border-rule p-4">
             <h2 className="text-small font-semibold">
