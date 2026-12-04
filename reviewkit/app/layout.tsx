@@ -6,7 +6,7 @@ import { AdScript, ConsentBanner } from "@/components/consent";
 import { JsonLd } from "@/components/primitives";
 import { MainArea, PublicOnly } from "@/components/public-only";
 import { organisationJsonLd, webSiteJsonLd } from "@/lib/jsonld";
-import { getSite, siteUrl } from "@/lib/site";
+import { getSite, indexableRobots, siteUrl } from "@/lib/site";
 
 export function generateMetadata(): Metadata {
   const site = getSite();
@@ -24,7 +24,7 @@ export function generateMetadata(): Metadata {
       locale: site.defaultLocale.replace("-", "_"),
     },
     twitter: { card: "summary_large_image" },
-    robots: { index: true, follow: true },
+    robots: indexableRobots,
     verification: {
       ...(site.verification.google ? { google: site.verification.google } : {}),
       ...(site.verification.bing ? { other: { "msvalidate.01": site.verification.bing } } : {}),

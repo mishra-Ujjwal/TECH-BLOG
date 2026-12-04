@@ -1,5 +1,5 @@
 import { toPlainText } from "./markdown";
-import { absoluteUrl, getAuthor, getSite } from "./site";
+import { absoluteUrl, categoryName, getAuthor, getSite } from "./site";
 import { leadImage, type Article, type Page, type Pillar, type Review } from "./content/schema";
 
 /**
@@ -161,16 +161,30 @@ export function faqJsonLd(faq: { q: string; a: string }[]) {
   };
 }
 
-export function articleJsonLd(doc: Pillar | Page | Article, pathname: string) {
+function publisherJsonLd() {
   const site = getSite();
+  return {
+    "@type": "Organization",
+    name: site.name,
+    url: absoluteUrl("/"),
+    ...(site.publisher.logo
+      ? { logo: { "@type": "ImageObject", url: absoluteUrl(site.publisher.logo) } }
+      : {}),
+  };
+}
+
+export function articleJsonLd(doc: Pillar | Page | Article, pathname: string) {
+  const url = absoluteUrl(pathname);
   return {
     "@context": "https://schema.org",
     "@type": "Article",
     headline: doc.title,
     description: doc.metaDescription,
-    url: absoluteUrl(pathname),
+    url,
+    mainEntityOfPage: { "@type": "WebPage", "@id": url },
     datePublished: doc.dates.published,
-    ...(doc.dates.updated ? { dateModified: doc.dates.updated } : {}),
+    // Google reads a missing dateModified as "never updated"; the published date is the truth then.
+    dateModified: doc.dates.updated ?? doc.dates.published,
     inLanguage: doc.locale,
     author: personJsonLd(doc.author),
     ...(doc.type !== "page" && doc.type !== "pillar" && leadImage(doc)
@@ -178,6 +192,46 @@ export function articleJsonLd(doc: Pillar | Page | Article, pathname: string) {
       : "media" in doc && doc.media[0]
         ? { image: absoluteUrl(doc.media[0].src) }
         : {}),
-    publisher: { "@type": "Organization", name: site.name },
+    publisher: publisherJsonLd(),
+    ...(doc.tags.length > 0 ? { keywords: doc.tags.map((t) => t.replace(/-/g, " ")).join(", ") } : {}),
+    ...(doc.type === "article"
+      ? {
+          articleSection: categoryName(doc.category),
+          abstract: toPlainText(doc.answer),
+          // The headline and the answer panel are the parts written to be read aloud or quoted.
+          speakable: {
+            "@type": "SpeakableSpecification",
+            cssSelector: ["h1", "[aria-labelledby='answer']"],
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * A how-to's steps as HowTo. Google no longer shows a rich result for it, but
+ * answer engines still read the step list, and it only restates what the page shows.
+ */
+export function howToJsonLd(article: Article, pathname: string) {
+  if (article.format !== "how-to" || article.steps.length === 0) return null;
+  const url = absoluteUrl(pathname);
+  return {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name: article.title,
+    description: article.metaDescription,
+    url,
+    inLanguage: article.locale,
+    ...(article.requirements.length > 0
+      ? { supply: article.requirements.map((r) => ({ "@type": "HowToSupply", name: r })) }
+      : {}),
+    step: article.steps.map((s, i) => ({
+      "@type": "HowToStep",
+      position: i + 1,
+      name: s.title,
+      text: toPlainText(s.body),
+      url: `${url}#${s.id}`,
+      ...(s.media?.[0] ? { image: absoluteUrl(s.media[0].src) } : {}),
+    })),
   };
 }

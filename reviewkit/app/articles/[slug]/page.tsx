@@ -20,8 +20,15 @@ import {
   UpdateLog,
 } from "@/components/review-parts";
 import { getArticle, pricesFor, sitemapEntries } from "@/lib/content";
-import { articleJsonLd, breadcrumbJsonLd, faqJsonLd } from "@/lib/jsonld";
-import { categoryName, getSite, seoTitle, openGraphFor } from "@/lib/site";
+import { articleJsonLd, breadcrumbJsonLd, faqJsonLd, howToJsonLd } from "@/lib/jsonld";
+import {
+  categoryName,
+  getAuthor,
+  getSite,
+  indexableRobots,
+  seoTitle,
+  openGraphFor,
+} from "@/lib/site";
 import { leadImage } from "@/lib/content/schema";
 
 export const revalidate = 3600;
@@ -40,9 +47,16 @@ export async function generateMetadata({
   const article = await getArticle(slug);
   if (!article) return { title: "Not found" };
   const path = `/articles/${article.slug}`;
+  const image = article.seo.ogImage ?? leadImage(article)?.src;
+  const author = getAuthor(article.author.slug);
   return {
     title: seoTitle(article.seo.searchTitle ?? article.title),
     description: article.metaDescription,
+    keywords: article.tags.map((t) => t.replace(/-/g, " ")),
+    authors: [
+      { name: article.author.name, url: author ? `/authors/${author.slug}` : article.author.url },
+    ],
+    category: categoryName(article.category),
     alternates: {
       canonical: article.seo.canonical ?? path,
       ...(article.seo.alternates.length > 0
@@ -51,16 +65,25 @@ export async function generateMetadata({
           }
         : {}),
     },
-    robots: article.seo.noindex ? { index: false, follow: true } : undefined,
+    robots: article.seo.noindex ? { index: false, follow: true } : indexableRobots,
     openGraph: openGraphFor({
       type: "article",
       title: article.title,
       description: article.metaDescription,
       url: path,
       publishedTime: article.dates.published,
-      modifiedTime: article.dates.updated,
-      images: article.seo.ogImage ?? leadImage(article)?.src,
+      modifiedTime: article.dates.updated ?? article.dates.published,
+      authors: [article.author.name],
+      section: categoryName(article.category),
+      tags: article.tags,
+      images: image,
     }),
+    twitter: {
+      card: "summary_large_image",
+      title: article.title,
+      description: article.metaDescription,
+      images: image ?? "/opengraph-image",
+    },
   };
 }
 
@@ -139,6 +162,7 @@ export default async function ArticlePage({ params }: { params: Promise<{ slug: 
 
         <JsonLd data={articleJsonLd(article, path)} />
         <JsonLd data={faqJsonLd(article.faq)} />
+        <JsonLd data={howToJsonLd(article, path)} />
         <JsonLd data={breadcrumbJsonLd(trail)} />
       </article>
     </div>

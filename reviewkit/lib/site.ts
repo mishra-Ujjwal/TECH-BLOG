@@ -139,6 +139,25 @@ export function seoTitle(title: string): Metadata["title"] {
 }
 
 /**
+ * Index and follow, with no cap on snippet length or image preview size, so search
+ * results, Discover and AI answers can quote the page and show its lead image large.
+ */
+export const indexableRobots: Metadata["robots"] = {
+  index: true,
+  follow: true,
+  "max-snippet": -1,
+  "max-image-preview": "large",
+  "max-video-preview": -1,
+  googleBot: {
+    index: true,
+    follow: true,
+    "max-snippet": -1,
+    "max-image-preview": "large",
+    "max-video-preview": -1,
+  },
+};
+
+/**
  * Open Graph for a page that sets its own. Next.js replaces the layout's openGraph
  * object rather than merging it, so the site name, locale and fallback share card
  * are added back here. Pass the page's own image when it has one.
@@ -150,6 +169,9 @@ export function openGraphFor(og: {
   url?: string;
   publishedTime?: string;
   modifiedTime?: string;
+  authors?: string[];
+  section?: string;
+  tags?: string[];
   images?: string;
 }): Metadata["openGraph"] {
   const site = getSite();
